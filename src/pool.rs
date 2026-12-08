@@ -1,23 +1,45 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
+
 //! Linux slot storage and process lifetime management.
 
 use std::env;
-use std::ffi::OsString;
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::ffi::OsStr;
+use std::fs;
+use std::fs::DirBuilder;
 use std::io;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use std::time::Instant;
 
+use crate::slot::Slot;
+
+/// Result used by the runner CLI.
+///
+/// # Type Parameters
+///
+/// - `T`: Successful result type.
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+/// Maximum count of leases in one pool.
 const MAX_SLOTS: usize = 100;
+/// Marker inherited by commands already running in a slot.
 const ACTIVE: &str = "CARGO_RUN_ACTIVE";
-const USAGE: &str = "Usage: cargo-run -- cargo [ARGS...]\n       cargo-run prune --older-than SECONDS\n\nCARGO_RUN_POOL_DIR  Private directory on a local filesystem\nCARGO_RUN_SLOTS     Active slots (1–100, default 24)\nCARGO_RUN_JOBS      Cargo build jobs per slot (default 2)\nCARGO_RUN_WAIT_SECS Maximum queue wait (default 600, 0 tries once)";
+/// Command usage and environment settings.
+const USAGE: &str = "Usage: cargo-run -- cargo [ARGS...]\n       cargo-run exec -- COMMAND [ARGS...]\n       cargo-run prune --older-than SECONDS\n\nCARGO_RUN_POOL_DIR  Private directory on a local filesystem\nCARGO_RUN_SLOTS     Active slots (1–100, default 24)\nCARGO_RUN_JOBS      Cargo build jobs per slot (default 2)\nCARGO_RUN_WAIT_SECS Maximum queue wait (default 600, 0 tries once)";
 
+/// Parses the CLI and runs the selected operation.
 pub(crate) fn run() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
@@ -30,22 +52,25 @@ pub(crate) fn run() -> Result<()> {
             Pool::open()?.prune(Duration::from_secs(seconds))?;
         }
         [separator, cargo, rest @ ..]
-            if separator == "--"
-                && Path::new(cargo)
-                    .file_name()
-                    .is_some_and(|name| name == "cargo") =>
+            if separator == "--" && Path::new(cargo).file_name().is_some_and(|name| name == "cargo") =>
         {
+            validate_cargo_args(rest)?;
             launch(cargo, rest)?;
+        }
+        [exec, separator, program, rest @ ..] if exec == "exec" && separator == "--" => {
+            launch(program, rest)?;
         }
         _ => return Err(USAGE.into()),
     }
     Ok(())
 }
 
-fn launch(cargo: &OsString, args: &[OsString]) -> Result<()> {
-    if env::var_os(ACTIVE).is_some() {
-        return Err("nested cargo-run would request a second slot; invoke Cargo directly inside the current slot".into());
-    }
+/// Rejects Cargo arguments that could redirect the slot's build directories.
+///
+/// # Parameters
+///
+/// - `args`: Arguments to forward to Cargo.
+fn validate_cargo_args(args: &[std::ffi::OsString]) -> Result<()> {
     for arg in args.iter().take_while(|arg| *arg != "--") {
         let arg = arg.to_string_lossy();
         if arg == "--target-dir"
@@ -53,11 +78,23 @@ fn launch(cargo: &OsString, args: &[OsString]) -> Result<()> {
             || arg == "--config"
             || arg.starts_with("--config=")
         {
-            return Err(format!(
-                "{arg} can override pool directories; use project Cargo configuration"
-            )
-            .into());
+            return Err(format!("{arg} can override pool directories; use project Cargo configuration").into());
         }
+    }
+    Ok(())
+}
+
+/// Replaces the runner process with a command holding an exclusive slot lease.
+///
+/// # Parameters
+///
+/// - `program`: Executable to start.
+/// - `args`: Arguments forwarded to the program.
+fn launch(program: &OsStr, args: &[std::ffi::OsString]) -> Result<()> {
+    if env::var_os(ACTIVE).is_some() {
+        return Err(
+            "nested cargo-run would request a second slot; invoke Cargo directly inside the current slot".into(),
+        );
     }
     let jobs = number("CARGO_RUN_JOBS", 2, 1, usize::MAX)?;
     let wait = Duration::from_secs(number("CARGO_RUN_WAIT_SECS", 600, 0, usize::MAX)? as u64);
@@ -70,17 +107,14 @@ fn launch(cargo: &OsString, args: &[OsString]) -> Result<()> {
     for path in [&home, &target, &build] {
         fs::create_dir_all(path)?;
     }
-    fs::write(
-        slot.path.join("last-project"),
-        project.as_os_str().as_encoded_bytes(),
-    )?;
+    fs::write(slot.path.join("last-project"), project.as_os_str().as_encoded_bytes())?;
     eprintln!(
         "cargo-run: slot {:03}, queued {:.3}s, target {}",
         slot.number,
         start.elapsed().as_secs_f64(),
         target.display()
     );
-    let mut command = Command::new(cargo);
+    let mut command = Command::new(program);
     command
         .args(args)
         .env(ACTIVE, "1")
@@ -93,12 +127,16 @@ fn launch(cargo: &OsString, args: &[OsString]) -> Result<()> {
     Err(command.exec().into())
 }
 
+/// On-disk pool of independent build slots.
 struct Pool {
+    /// Private directory shared by clients of this pool.
     root: PathBuf,
+    /// Number of slots available for new builds.
     slots: usize,
 }
 
 impl Pool {
+    /// Resolves and checks ownership of the configured pool.
     fn open() -> Result<Self> {
         let root = env::var_os("CARGO_RUN_POOL_DIR")
             .map(PathBuf::from)
@@ -113,10 +151,7 @@ impl Pool {
             return Err("CARGO_RUN_POOL_DIR must resolve to an absolute directory".into());
         }
         let slots = number("CARGO_RUN_SLOTS", 24, 1, MAX_SLOTS)?;
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&root)?;
+        DirBuilder::new().recursive(true).mode(0o700).create(&root)?;
         let root = root.canonicalize()?;
         let metadata = fs::metadata(&root)?;
         // SAFETY: geteuid reads the current process identity without touching memory.
@@ -131,17 +166,27 @@ impl Pool {
         Ok(Self { root, slots })
     }
 
+    /// Returns the directory for a numbered slot.
+    ///
+    /// # Parameters
+    ///
+    /// - `number`: Slot number starting at one.
     fn path(&self, number: usize) -> PathBuf {
         self.root.join(format!("slot-{number:03}"))
     }
 
+    /// Acquires an available slot before the queue deadline.
+    ///
+    /// # Parameters
+    ///
+    /// - `project`: Current workspace directory used for cache affinity.
+    /// - `timeout`: Maximum time to wait for an available slot.
     fn acquire(&self, project: &Path, timeout: Duration) -> Result<Slot> {
         let start = Instant::now();
         let mut candidates: Vec<_> = (1..=self.slots).collect();
         candidates.sort_by_cached_key(|&number| {
-            fs::read(self.path(number).join("last-project")).map_or(true, |bytes| {
-                bytes != project.as_os_str().as_encoded_bytes()
-            })
+            fs::read(self.path(number).join("last-project"))
+                .map_or(true, |bytes| bytes != project.as_os_str().as_encoded_bytes())
         });
         loop {
             for &number in &candidates {
@@ -164,6 +209,11 @@ impl Pool {
         }
     }
 
+    /// Removes old build outputs while holding each affected slot.
+    ///
+    /// # Parameters
+    ///
+    /// - `age`: Minimum age of build outputs to remove.
     fn prune(&self, age: Duration) -> Result<()> {
         for number in 1..=MAX_SLOTS {
             let path = self.path(number);
@@ -194,44 +244,14 @@ impl Pool {
     }
 }
 
-struct Slot {
-    number: usize,
-    path: PathBuf,
-    lease: File,
-}
-
-impl Slot {
-    fn try_acquire(number: usize, path: PathBuf) -> io::Result<Option<Self>> {
-        let lease = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path.join("lease.lock"))?;
-        match lease.try_lock() {
-            Ok(()) => Ok(Some(Self {
-                number,
-                path,
-                lease,
-            })),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(error)) => Err(error),
-        }
-    }
-
-    fn inherit_lease(&self) -> io::Result<()> {
-        // SAFETY: self owns the valid descriptor through exec. Clearing close-on-exec
-        // transfers the open file description and its flock to the Cargo process.
-        let result = unsafe { libc::fcntl(self.lease.as_raw_fd(), libc::F_SETFD, 0) };
-        if result == -1 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
-    }
-}
-
+/// Reads a bounded unsigned value from the environment.
+///
+/// # Parameters
+///
+/// - `key`: Environment variable to inspect.
+/// - `default`: Value used when the variable is absent.
+/// - `min`: Inclusive lower bound.
+/// - `max`: Inclusive upper bound.
 fn number(key: &str, default: usize, min: usize, max: usize) -> Result<usize> {
     let value = match env::var(key) {
         Ok(value) => value.parse::<usize>()?,

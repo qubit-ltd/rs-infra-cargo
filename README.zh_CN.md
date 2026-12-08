@@ -33,6 +33,8 @@ cargo-run -- cargo +stable test --locked
 
 同一池的所有调用方使用相同的槽位数，调整上限时一起更新配置。独立的池各自计数。每个槽位一次运行一条经包装的 Cargo 命令，并行矩阵的每个任务分别包装自己的命令。工具在标准错误输出槽位编号、等待时间和产物目录，并保留 Cargo 的退出状态。本地文件锁在 Cargo 替换启动进程后继续生效。
 
+用 `cargo-run exec -- COMMAND [ARGS...]` 为覆盖率采集等包含多条 Cargo 命令的工具保留同一个槽位。子进程继承槽位的目录和锁，可以直接调用 Cargo。
+
 ## 缓存和产物管理
 
 新槽位的 Cargo home 初始为空。Cargo 或 Rustup 可执行文件仍从 `PATH` 查找。通过工作区配置、环境变量或槽位内的 Cargo 配置提供 registry 和认证。工具不会复制全局 Cargo 配置和凭据。命令行的 `--target-dir` 和 `--config` 可以覆盖隔离目录，因此会被拒绝。

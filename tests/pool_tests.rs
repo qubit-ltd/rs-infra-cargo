@@ -1,12 +1,25 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
+
 #![cfg(target_os = "linux")]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
+use std::path::PathBuf;
+use std::process::Child;
+use std::process::Command;
+use std::process::Stdio;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use std::time::Instant;
 
 const RUNNER: &str = env!("CARGO_BIN_EXE_cargo-run");
 
@@ -66,10 +79,7 @@ exit "${3:-0}"
                 return;
             }
             for child in children.iter_mut() {
-                assert!(
-                    child.try_wait().unwrap().is_none(),
-                    "Cargo exited before release"
-                );
+                assert!(child.try_wait().unwrap().is_none(), "Cargo exited before release");
             }
             assert!(
                 start.elapsed() < Duration::from_secs(20),
@@ -162,4 +172,189 @@ fn test_prune_skips_a_live_lease_and_reuses_the_slot_after_exit() {
         fs::read(fixture.0.join("second")).unwrap()
     );
     fs::remove_dir_all(&fixture.0).unwrap();
+}
+
+#[test]
+fn test_exec_keeps_directories_shared_across_commands_in_one_slot() {
+    let fixture = Fixture::new();
+    let result = fixture
+        .command(1)
+        .args(["exec", "--", "/bin/sh", "-c"])
+        .arg(r#""$1" first - && "$1" second -"#)
+        .arg("fixture")
+        .arg(fixture.0.join("cargo"))
+        .output()
+        .expect("execute delegated tool");
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(
+        fs::read(fixture.0.join("first")).expect("first command directories"),
+        fs::read(fixture.0.join("second")).expect("second command directories"),
+    );
+    fs::remove_dir_all(&fixture.0).expect("clean fixture");
+}
+
+#[test]
+fn test_cli_rejects_invalid_slot_requests_before_launching_cargo() {
+    let fixture = Fixture::new();
+    for (args, variable, value, diagnostic) in [
+        (
+            vec!["--", "cargo", "build", "--target-dir", "/tmp"],
+            "CARGO_RUN_JOBS",
+            "3",
+            "can override",
+        ),
+        (
+            vec!["--", "cargo", "build", "--config=build.target-dir='foo'"],
+            "CARGO_RUN_JOBS",
+            "3",
+            "can override",
+        ),
+        (
+            vec!["--", "cargo", "build"],
+            "CARGO_RUN_SLOTS",
+            "101",
+            "must be between",
+        ),
+        (vec!["--", "cargo", "build"], "CARGO_RUN_JOBS", "0", "must be between"),
+        (
+            vec!["--", "cargo", "build"],
+            "CARGO_RUN_JOBS",
+            "not-a-number",
+            "invalid digit",
+        ),
+        (
+            vec!["--", "cargo", "build"],
+            "CARGO_RUN_ACTIVE",
+            "1",
+            "nested cargo-run",
+        ),
+        (
+            vec!["--", "cargo", "build"],
+            "CARGO_RUN_POOL_DIR",
+            "relative",
+            "absolute directory",
+        ),
+        (
+            vec!["prune", "--older-than", "oops"],
+            "CARGO_RUN_JOBS",
+            "3",
+            "invalid digit",
+        ),
+        (vec!["unknown"], "CARGO_RUN_JOBS", "3", "Usage:"),
+    ] {
+        let result = fixture
+            .command(1)
+            .env(variable, value)
+            .args(args)
+            .output()
+            .expect("runner output");
+        assert!(!result.status.success());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(diagnostic), "{stderr}");
+    }
+    for argument in ["--help", "--version"] {
+        assert!(
+            fixture
+                .command(1)
+                .arg(argument)
+                .output()
+                .expect("runner output")
+                .status
+                .success()
+        );
+    }
+
+    let public = fixture.0.join("not-private");
+    fs::create_dir(&public).expect("create pool");
+    fs::set_permissions(&public, fs::Permissions::from_mode(0o755)).expect("make pool public");
+    let result = fixture
+        .command(1)
+        .env("CARGO_RUN_POOL_DIR", public)
+        .args(["--", "cargo", "build"])
+        .output()
+        .expect("runner output");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("mode 0700"));
+    fs::remove_dir_all(&fixture.0).expect("clean fixture");
+}
+
+#[test]
+fn test_failed_exec_releases_a_lease_after_waiting_for_a_slot() {
+    let fixture = Fixture::new();
+    let mut children = [fixture.spawn(0, 1)];
+    fixture.wait_for(1, &mut children);
+    let waiting = fixture
+        .command(1)
+        .env("CARGO_RUN_WAIT_SECS", "3")
+        .args(["exec", "--"])
+        .arg(fixture.0.join("missing"))
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start queued command");
+    thread::sleep(Duration::from_millis(120));
+    fs::write(fixture.0.join("release"), "").expect("release original command");
+    assert!(children[0].wait().expect("original command").success());
+    let failed = waiting.wait_with_output().expect("queued command");
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("No such file"));
+    assert!(
+        fixture
+            .build(1)
+            .args(["reused", "-"])
+            .output()
+            .expect("reused slot")
+            .status
+            .success()
+    );
+    fs::remove_dir_all(&fixture.0).expect("clean fixture");
+}
+
+#[test]
+fn test_prune_retains_recent_builds() {
+    let fixture = Fixture::new();
+    assert!(
+        fixture
+            .build(1)
+            .args(["ready", "-"])
+            .output()
+            .expect("build")
+            .status
+            .success()
+    );
+    assert!(
+        fixture
+            .command(1)
+            .args(["prune", "--older-than", "600"])
+            .output()
+            .expect("prune")
+            .status
+            .success()
+    );
+    assert!(fixture.0.join("pool/slot-001/target").is_dir());
+    fs::remove_dir_all(&fixture.0).expect("clean fixture");
+}
+
+#[test]
+fn test_pool_directory_defaults_to_xdg_cache_before_home() {
+    let fixture = Fixture::new();
+    let cache = fixture.0.join("xdg");
+    let account = fixture.0.join("account");
+    for (xdg, expected) in [
+        (Some(cache.as_path()), cache.join("cargo-run")),
+        (None, account.join(".cache/cargo-run")),
+    ] {
+        let mut command = fixture.command(1);
+        command.env_remove("CARGO_RUN_POOL_DIR").env("HOME", &account);
+        if let Some(path) = xdg {
+            command.env("XDG_CACHE_HOME", path);
+        } else {
+            command.env_remove("XDG_CACHE_HOME");
+        }
+        let result = command
+            .args(["prune", "--older-than", "0"])
+            .output()
+            .expect("prune default pool");
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert!(expected.is_dir());
+    }
+    fs::remove_dir_all(&fixture.0).expect("clean fixture");
 }

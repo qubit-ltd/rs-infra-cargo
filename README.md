@@ -33,6 +33,8 @@ cargo-run -- cargo +stable test --locked
 
 Set the same slot limit for all clients of a pool. Apply a new limit to those clients together. Independent pools have independent limits. Each slot can run one wrapped Cargo command at a time. Parallel matrix jobs should each wrap their own command. The runner reports the slot, wait time, and target directory on stderr and preserves Cargo's exit status. It uses a local file lock that survives replacement of the runner process by Cargo.
 
+Use `cargo-run exec -- COMMAND [ARGS...]` to hold one slot across a tool that runs several Cargo commands, such as coverage collection. Descendants inherit the same directories and lease. A tool started this way can invoke Cargo directly.
+
 ## Cache and artifact management
 
 A fresh slot starts with an empty Cargo home. Keep the Cargo or Rustup executable on `PATH`. Configure registries and credentials through workspace configuration, environment variables, or slot-local Cargo configuration. The runner does not copy your global Cargo configuration or credentials. CLI `--target-dir` and `--config` are rejected because they could override directory isolation.
