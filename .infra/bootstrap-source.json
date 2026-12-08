@@ -1,0 +1,150 @@
+{
+  "config_sources": {
+    "rs-infra-ci": "sha256:2cc68b5ab050769382d7e9af468cb60b2261fb8e387d0ced9974c8d068964271",
+    "rs-infra-dependency": "sha256:f3fb18133b20e07de228b7921592bf87e4164313a43aaea118df435d43b94149",
+    "rs-infra-style": "sha256:f5ebba934dfcd04bb4b7a3847f27b8a73dcab28afbfe7cb2a9c2e884ebc4564c",
+    "rs-infra-tools": "sha256:b52fdcc1a8382533f3f5f56d0f458fca1e30baa853f6acb394d913ec32972166"
+  },
+  "files": {
+    ".infra/bin/align-ci.sh": {
+      "executable": true,
+      "sha256": "591c4848115d8d51f5fe52b5ec3f2f822f0b2024bd3c3250df8ba928120822af"
+    },
+    ".infra/bin/bootstrap-update.sh": {
+      "executable": true,
+      "sha256": "89c4d73df6915e0575f1e4d9bcf6f94b29d77b8aa4dd9151977a7e263996ab11"
+    },
+    ".infra/bin/cargo-update.sh": {
+      "executable": true,
+      "sha256": "682dd22fa657e0e4a7bfdc573c7d12ea6dff09a5ccb77fa6aa6b43771259df9b"
+    },
+    ".infra/bin/ci-check.sh": {
+      "executable": true,
+      "sha256": "cd26927750efe81a8694308fd9086327dcfe6a4d13be135cef838c17d661f56c"
+    },
+    ".infra/bin/coverage.sh": {
+      "executable": true,
+      "sha256": "0e56dddddee87fd76477df4b615eab08b86b39f6a846811ce544f6469abbaf59"
+    },
+    ".infra/bin/dependency-update.sh": {
+      "executable": true,
+      "sha256": "26493d6575f669d43c685296cd743b5626a9667881d5ac9214698680f8a0dd40"
+    },
+    ".infra/bin/infra-tool.sh": {
+      "executable": true,
+      "sha256": "be0155a35a8781d0e800f03b5615652ca3e6f7ef346915709ed69c470b8a466e"
+    },
+    ".infra/bin/prepare-local-path-dependencies.sh": {
+      "executable": true,
+      "sha256": "d7a5d93c2bbda5405323d99391a34e45b49d8821d8808af3c4a25b8cfc79ff77"
+    },
+    ".infra/bin/project-ci-check.sh": {
+      "executable": true,
+      "sha256": "60643a95b295ec0c49b2bf74ea11bc8be55908adaee5d1655cd3124b325cd686"
+    },
+    ".infra/bin/style-analyze.sh": {
+      "executable": true,
+      "sha256": "4513262dde94ebae330cf2537047918fb82ffd0ca601da330aae830f484529c6"
+    },
+    ".infra/bin/style-check.sh": {
+      "executable": true,
+      "sha256": "0e322756544a21a3be83b2510b39590b008c52604fce0942ad7f1a6e563799a0"
+    },
+    ".infra/bin/update-dependencies-by-prefix.sh": {
+      "executable": true,
+      "sha256": "adf032c27b0894f0b762cb534851086595f17ce69ece9f0838076f55ecccbb9c"
+    },
+    ".infra/bootstrap-check.py": {
+      "executable": true,
+      "sha256": "3a7100044b18e00b2d92835c2a874fede98f0c1d909893f1959b2ff9ff0347a9"
+    },
+    ".infra/bootstrap.sh": {
+      "executable": true,
+      "sha256": "9d8697d21f0c0379293e5cee3b123ebdc63acd44e83ea61bc8077472d5ae0bbd"
+    },
+    ".infra/ci/cargo-matrix.json": {
+      "executable": false,
+      "sha256": "adc0973292e2ae3115d7939ea737eb72207115100defac930f5b673024a3e1a7"
+    },
+    ".infra/ci/ci.toml": {
+      "executable": false,
+      "sha256": "805028e842978a8f790e30c2763d08486dae8c3e8c776805a1a0d0d792584025"
+    },
+    ".infra/dependency/policy.toml": {
+      "executable": false,
+      "sha256": "3424c292680fea6eba3f743943ba7280e9f3d2372fec3fe082fb6c931d20fabb"
+    },
+    ".infra/dependency/policy/baselines/v2026.10.31.txt": {
+      "executable": false,
+      "sha256": "f7480f84aeeb7b85d2f37e9ced1863a5a220469bb548abc34a7e84ddc0fa1479"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.02.txt": {
+      "executable": false,
+      "sha256": "12e485afeb8290d005a611aaeded42c82990cae865faaa182530f19dbaafe002"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.05.txt": {
+      "executable": false,
+      "sha256": "522ef98e1846635978ea811d886327d6352308a71ce73e31e5bc8f4dd38408f0"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.08.txt": {
+      "executable": false,
+      "sha256": "8b06df05501e5dc3874a33f6ed1ddd10e16e6ebf8912e19542c398db2d5f096c"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.09.txt": {
+      "executable": false,
+      "sha256": "422e593d2b90c7219f1c9647b1cbaffb0d8b45f5327103b1bdc11d7caf9163e7"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.11.txt": {
+      "executable": false,
+      "sha256": "73667620dcced6577b18f927632b183b5b79764921009c55eaa080f1f15ae49a"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.17.txt": {
+      "executable": false,
+      "sha256": "bae513fbf1530a89ce42facb3362a2a9aa300c378b4a5bab5f5866d4f2461ac6"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.29.txt": {
+      "executable": false,
+      "sha256": "4c469e5f4086ff4c27c845cae9316b214a7f4de0fd29bd5154b6c3d7126cf138"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.30.txt": {
+      "executable": false,
+      "sha256": "cce1b090484338276f72a9ea7e372022c533ecdc9cc1f1ecd3ca34a2a8132857"
+    },
+    ".infra/dependency/policy/baselines/v2026.12.01.txt": {
+      "executable": false,
+      "sha256": "ea71008a199315f4cb5a3bcc6d48adb737fe396c9dee2abc97436e0e586746f6"
+    },
+    ".infra/dependency/policy/current.toml": {
+      "executable": false,
+      "sha256": "f5e83d591d01c513ea201b5724a40826acbde6793b881cd83822a0e80b869e30"
+    },
+    ".infra/lib/style_analyze.py": {
+      "executable": true,
+      "sha256": "dd9cf2fd7e0071ea6520eacc0e915916f90b605603748c5d25c45c1e5776eb17"
+    },
+    ".infra/pages/pages.json": {
+      "executable": false,
+      "sha256": "0464afed8ddf2e1634e08fa67415ae75b449e5c7befb0f09f4a037800bae05d3"
+    },
+    ".infra/style/.gitignore": {
+      "executable": false,
+      "sha256": "7c86a231bb68d71b6f343929e1a7dbdc492713b07b23e4bc3affe11af4abd71b"
+    },
+    ".infra/style/rustfmt.toml": {
+      "executable": false,
+      "sha256": "5b4a718d88723c2032a7057910f0f0fa49e7419437cbefef26bba8ca9b648b59"
+    },
+    ".infra/tools/defaults.toml": {
+      "executable": false,
+      "sha256": "ebf1a95d0a5ed70071987dbaa2413d1f2402f274e0d586a3924d8adbe9f1fb90"
+    },
+    "update-infra.sh": {
+      "executable": true,
+      "sha256": "a7160a147ff272b32b7c80dc2d613783ec1b18cb78f0c81406212ff9d993f2c6"
+    }
+  },
+  "package_sha256": "b94f2c19b22c29637b094f657ebf29ad6784633ab67b5a7f9e984f71aff230d0",
+  "schema": 1,
+  "source_repository": "https://github.com/qubit-ltd/rs-infra-tools.git",
+  "source_revision": "117562b47f7704a6d03aaf6b60f29df01af3dda3"
+}

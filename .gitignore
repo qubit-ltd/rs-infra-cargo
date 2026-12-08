@@ -1,0 +1,4 @@
+/target/
+/coverage.json
+/ci-summary.json
+/.infra/ci-check.pid.lock

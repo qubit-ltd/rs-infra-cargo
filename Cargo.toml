@@ -1,0 +1,18 @@
+[package]
+name = "qubit-infra-cargo"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+description = "Run concurrent Cargo builds in isolated, reusable slots."
+license = "Apache-2.0"
+repository = "https://github.com/qubit-ltd/rs-infra-cargo"
+homepage = "https://qubit-ltd.github.io/rs-infra-cargo/"
+readme = "README.md"
+include = ["src/**", "tests/**", "Cargo.lock", "Cargo.toml", "README*.md", "LICENSE"]
+
+[[bin]]
+name = "cargo-run"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
