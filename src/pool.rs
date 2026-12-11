@@ -36,6 +36,9 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const MAX_SLOTS: usize = 100;
 /// Marker inherited by commands already running in a slot.
 const ACTIVE: &str = "CARGO_RUN_ACTIVE";
+/// Cargo configuration and credential files copied from the user's default Cargo home.
+const CARGO_HOME_CONFIG_FILES: [&str; 4] =
+    ["config", "config.toml", "credentials", "credentials.toml"];
 /// Command usage and environment settings.
 const USAGE: &str = "Usage: cargo-run -- cargo [ARGS...]\n       cargo-run exec -- COMMAND [ARGS...]\n       cargo-run prune --older-than SECONDS\n\nCARGO_RUN_POOL_DIR  Private directory on a local filesystem\nCARGO_RUN_SLOTS     Active slots (1–100, default 24)\nCARGO_RUN_JOBS      Cargo build jobs per slot (default 2)\nCARGO_RUN_WAIT_SECS Maximum queue wait (default 600, 0 tries once)";
 
@@ -107,6 +110,11 @@ fn launch(program: &OsStr, args: &[std::ffi::OsString]) -> Result<()> {
     for path in [&home, &target, &build] {
         fs::create_dir_all(path)?;
     }
+    let global_cargo_home = env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|path| path.join(".cargo")))
+        .ok_or("set CARGO_HOME or HOME")?;
+    sync_cargo_home_configuration(&global_cargo_home, &home)?;
     fs::write(slot.path.join("last-project"), project.as_os_str().as_encoded_bytes())?;
     eprintln!(
         "cargo-run: slot {:03}, queued {:.3}s, target {}",
@@ -125,6 +133,41 @@ fn launch(program: &OsStr, args: &[std::ffi::OsString]) -> Result<()> {
         .env("CARGO_BUILD_JOBS", jobs.to_string());
     slot.inherit_lease()?;
     Err(command.exec().into())
+}
+
+/// Synchronizes Cargo's global configuration and credentials into an isolated slot.
+///
+/// # Parameters
+///
+/// - `source`: The user's default Cargo home.
+/// - `destination`: The leased slot's Cargo home.
+fn sync_cargo_home_configuration(source: &Path, destination: &Path) -> Result<()> {
+    for name in CARGO_HOME_CONFIG_FILES {
+        let source_file = source.join(name);
+        let destination_file = destination.join(name);
+        match fs::copy(&source_file, &destination_file) {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                match fs::remove_file(&destination_file) {
+                    Ok(()) => {}
+                    Err(remove_error) if remove_error.kind() == io::ErrorKind::NotFound => {}
+                    Err(remove_error) => {
+                        return Err(format!(
+                            "remove stale Cargo home file {}: {remove_error}",
+                            destination_file.display()
+                        )
+                        .into());
+                    }
+                }
+            }
+            Err(error) => {
+                return Err(
+                    format!("copy Cargo home file {}: {error}", source_file.display()).into(),
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// On-disk pool of independent build slots.

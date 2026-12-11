@@ -37,7 +37,7 @@ Use `cargo-run exec -- COMMAND [ARGS...]` to hold one slot across a tool that ru
 
 ## Cache and artifact management
 
-A fresh slot starts with an empty Cargo home. Keep the Cargo or Rustup executable on `PATH`. Configure registries and credentials through workspace configuration, environment variables, or slot-local Cargo configuration. The runner does not copy your global Cargo configuration or credentials. CLI `--target-dir` and `--config` are rejected because they could override directory isolation.
+A slot has its own Cargo home, target directory, and intermediate build directory. Before each command, the runner copies the global Cargo home configuration and credentials (`config`, `config.toml`, `credentials`, and `credentials.toml`) into the slot. It refreshes these files on every run, so updates and removals in the global Cargo home take effect when a slot is reused. Keep the Cargo or Rustup executable on `PATH`. Registry caches remain isolated per slot. The pool directory must remain private because slot Cargo homes contain copies of your registry credentials. CLI `--target-dir` and `--config` are rejected because they could override directory isolation.
 
 A free slot can be reused as soon as its lease ends. Treat its target directory as a cache. Publish or copy artifacts before allowing another build to reuse that slot, for example through a build or test step that writes to a caller-owned output directory while the lease is held.
 

@@ -43,6 +43,11 @@ set -eu
 [ "$CARGO_BUILD_JOBS" = 3 ]
 printf '%s\n%s\n%s\n' "$CARGO_HOME" "$CARGO_TARGET_DIR" "$CARGO_BUILD_BUILD_DIR" > "$1.tmp"
 mv "$1.tmp" "$1"
+for name in config config.toml credentials credentials.toml; do
+    if [ -f "$CARGO_HOME/$name" ]; then
+        cp "$CARGO_HOME/$name" "$1.$name"
+    fi
+done
 if [ "$2" != "-" ]; then
     until [ -f "$2" ]; do sleep 0.1; done
 fi
@@ -58,6 +63,8 @@ exit "${3:-0}"
         let mut command = Command::new(RUNNER);
         command
             .current_dir(&self.0)
+            .env("HOME", &self.0)
+            .env_remove("CARGO_HOME")
             .env("CARGO_RUN_POOL_DIR", self.0.join("pool"))
             .env("CARGO_RUN_SLOTS", slots.to_string())
             .env("CARGO_RUN_JOBS", "3")
@@ -189,6 +196,100 @@ fn test_exec_keeps_directories_shared_across_commands_in_one_slot() {
     assert_eq!(
         fs::read(fixture.0.join("first")).expect("first command directories"),
         fs::read(fixture.0.join("second")).expect("second command directories"),
+    );
+    fs::remove_dir_all(&fixture.0).expect("clean fixture");
+}
+
+#[test]
+fn test_launch_syncs_global_cargo_configuration_and_credentials() {
+    let fixture = Fixture::new();
+    let global_cargo_home = fixture.0.join("global-cargo-home");
+    fs::create_dir(&global_cargo_home).expect("create global Cargo home");
+    for (name, contents) in [
+        ("config", "[net]\noffline = true\n"),
+        (
+            "config.toml",
+            "[registries.qubit]\nindex = 'sparse+https://example.test/'\n",
+        ),
+        ("credentials", "[registry]\ntoken = 'legacy-token'\n"),
+        (
+            "credentials.toml",
+            "[registries.qubit]\ntoken = 'test-token'\n",
+        ),
+    ] {
+        fs::write(global_cargo_home.join(name), contents).expect("write global Cargo file");
+    }
+
+    let result = fixture
+        .command(1)
+        .env("HOME", &fixture.0)
+        .env("CARGO_HOME", &global_cargo_home)
+        .args(["--"])
+        .arg(fixture.0.join("cargo"))
+        .arg(fixture.0.join("first"))
+        .arg("-")
+        .output()
+        .expect("launch Cargo with global configuration");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let slot_cargo_home = PathBuf::from(
+        fs::read_to_string(fixture.0.join("first"))
+            .expect("Cargo home marker")
+            .lines()
+            .next()
+            .expect("Cargo home path"),
+    );
+    for name in ["config", "config.toml", "credentials", "credentials.toml"] {
+        assert_eq!(
+            fs::read(slot_cargo_home.join(name)).expect("synced Cargo file"),
+            fs::read(global_cargo_home.join(name)).expect("global Cargo file"),
+            "{name} should be copied to the isolated Cargo home",
+        );
+    }
+
+    fs::write(global_cargo_home.join("config.toml"), "[net]\nretry = 2\n")
+        .expect("update global Cargo config");
+    let result = fixture
+        .command(1)
+        .env("HOME", &fixture.0)
+        .env("CARGO_HOME", &global_cargo_home)
+        .args(["--"])
+        .arg(fixture.0.join("cargo"))
+        .arg(fixture.0.join("second"))
+        .arg("-")
+        .output()
+        .expect("launch Cargo after configuration update");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read(slot_cargo_home.join("config.toml")).expect("updated slot Cargo config"),
+        fs::read(global_cargo_home.join("config.toml")).expect("updated global Cargo config"),
+    );
+    fs::remove_file(global_cargo_home.join("credentials"))
+        .expect("remove global legacy credentials");
+    let result = fixture
+        .command(1)
+        .env("CARGO_HOME", &global_cargo_home)
+        .args(["--"])
+        .arg(fixture.0.join("cargo"))
+        .arg(fixture.0.join("third"))
+        .arg("-")
+        .output()
+        .expect("launch Cargo after credential removal");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        !slot_cargo_home.join("credentials").exists(),
+        "removed credentials must not remain in a reused slot"
     );
     fs::remove_dir_all(&fixture.0).expect("clean fixture");
 }

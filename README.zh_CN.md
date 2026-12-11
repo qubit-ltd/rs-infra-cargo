@@ -37,7 +37,7 @@ cargo-run -- cargo +stable test --locked
 
 ## 缓存和产物管理
 
-新槽位的 Cargo home 初始为空。Cargo 或 Rustup 可执行文件仍从 `PATH` 查找。通过工作区配置、环境变量或槽位内的 Cargo 配置提供 registry 和认证。工具不会复制全局 Cargo 配置和凭据。命令行的 `--target-dir` 和 `--config` 可以覆盖隔离目录，因此会被拒绝。
+每个槽位有独立的 Cargo home、产物目录和中间文件目录。每次运行命令前，工具都会把全局 Cargo home 中的配置和凭据文件（`config`、`config.toml`、`credentials`、`credentials.toml`）复制到槽位；槽位复用时也会刷新这些文件，因此全局配置的新增、修改和删除都会生效。Cargo 或 Rustup 可执行文件仍从 `PATH` 查找，registry 缓存仍按槽位隔离。槽位目录包含 registry 凭据副本，必须保持私有。命令行的 `--target-dir` 和 `--config` 可以覆盖隔离目录，因此会被拒绝。
 
 槽位释放后即可复用，产物目录属于缓存。应在槽位仍被占用时交付产物，例如让构建或测试步骤把需要保留的文件写到调用方管理的目录。
 
