@@ -51,8 +51,9 @@ impl Slot {
 
     /// Keeps the lease open when replacing the runner with its command.
     pub(crate) fn inherit_lease(&self) -> io::Result<()> {
-        // SAFETY: self owns the valid descriptor through exec. Clearing close-on-exec
-        // transfers the open file description and its flock to the Cargo process.
+        // SAFETY: self owns the valid descriptor through exec. Clearing
+        // close-on-exec transfers the open file description and its flock to
+        // the Cargo process.
         let result = unsafe { libc::fcntl(self.lease.as_raw_fd(), libc::F_SETFD, 0) };
         if result == -1 {
             return Err(io::Error::last_os_error());

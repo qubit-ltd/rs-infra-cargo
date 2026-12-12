@@ -194,7 +194,8 @@ impl Pool {
         DirBuilder::new().recursive(true).mode(0o700).create(&root)?;
         let root = root.canonicalize()?;
         let metadata = fs::metadata(&root)?;
-        // SAFETY: geteuid reads the current process identity without touching memory.
+        // SAFETY: geteuid reads the current process identity without touching
+        // memory.
         let uid = unsafe { libc::geteuid() };
         if metadata.uid() != uid || metadata.mode() & 0o077 != 0 {
             return Err(format!(
