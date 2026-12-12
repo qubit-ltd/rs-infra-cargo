@@ -19,8 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - run: python3 .infra/bootstrap-check.py
-      - run: rustup toolchain install nightly-2026-06-05 --profile minimal --component rustfmt
-      - run: cargo +nightly-2026-06-05 fmt --all -- --check --config-path .infra/style/rustfmt.toml
+      - name: Install nightly rustfmt
+        run: ./.infra/bin/rust-toolchain.sh install --field nightly_toolchain --component rustfmt
+      - run: cargo fmt --all -- --check --config-path .infra/style/rustfmt.toml
+      - name: Install build toolchain
+        run: ./.infra/bin/rust-toolchain.sh install --field build_toolchain --component clippy
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo doc --locked --no-deps
