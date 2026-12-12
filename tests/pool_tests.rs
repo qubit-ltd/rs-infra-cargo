@@ -212,10 +212,7 @@ fn test_launch_syncs_global_cargo_configuration_and_credentials() {
             "[registries.qubit]\nindex = 'sparse+https://example.test/'\n",
         ),
         ("credentials", "[registry]\ntoken = 'legacy-token'\n"),
-        (
-            "credentials.toml",
-            "[registries.qubit]\ntoken = 'test-token'\n",
-        ),
+        ("credentials.toml", "[registries.qubit]\ntoken = 'test-token'\n"),
     ] {
         fs::write(global_cargo_home.join(name), contents).expect("write global Cargo file");
     }
@@ -230,11 +227,7 @@ fn test_launch_syncs_global_cargo_configuration_and_credentials() {
         .arg("-")
         .output()
         .expect("launch Cargo with global configuration");
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let slot_cargo_home = PathBuf::from(
         fs::read_to_string(fixture.0.join("first"))
             .expect("Cargo home marker")
@@ -250,8 +243,7 @@ fn test_launch_syncs_global_cargo_configuration_and_credentials() {
         );
     }
 
-    fs::write(global_cargo_home.join("config.toml"), "[net]\nretry = 2\n")
-        .expect("update global Cargo config");
+    fs::write(global_cargo_home.join("config.toml"), "[net]\nretry = 2\n").expect("update global Cargo config");
     let result = fixture
         .command(1)
         .env("HOME", &fixture.0)
@@ -262,17 +254,12 @@ fn test_launch_syncs_global_cargo_configuration_and_credentials() {
         .arg("-")
         .output()
         .expect("launch Cargo after configuration update");
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert_eq!(
         fs::read(slot_cargo_home.join("config.toml")).expect("updated slot Cargo config"),
         fs::read(global_cargo_home.join("config.toml")).expect("updated global Cargo config"),
     );
-    fs::remove_file(global_cargo_home.join("credentials"))
-        .expect("remove global legacy credentials");
+    fs::remove_file(global_cargo_home.join("credentials")).expect("remove global legacy credentials");
     let result = fixture
         .command(1)
         .env("CARGO_HOME", &global_cargo_home)
@@ -282,11 +269,7 @@ fn test_launch_syncs_global_cargo_configuration_and_credentials() {
         .arg("-")
         .output()
         .expect("launch Cargo after credential removal");
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert!(
         !slot_cargo_home.join("credentials").exists(),
         "removed credentials must not remain in a reused slot"
