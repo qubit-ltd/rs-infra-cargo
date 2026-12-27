@@ -65,6 +65,8 @@ exit "${3:-0}"
             .current_dir(&self.0)
             .env("HOME", &self.0)
             .env_remove("CARGO_HOME")
+            .env_remove("CARGO_TARGET_DIR")
+            .env_remove("CARGO_BUILD_TARGET_DIR")
             .env("CARGO_RUN_POOL_DIR", self.0.join("pool"))
             .env("CARGO_RUN_SLOTS", slots.to_string())
             .env("CARGO_RUN_JOBS", "3")
@@ -441,4 +443,91 @@ fn test_pool_directory_defaults_to_xdg_cache_before_home() {
         assert!(expected.is_dir());
     }
     fs::remove_dir_all(&fixture.0).expect("clean fixture");
+}
+
+#[test]
+fn test_pool_follows_global_target_directory() {
+    let fixture = Fixture::new();
+    let cargo_home = fixture.0.join("global-cargo");
+    fs::create_dir(&cargo_home).unwrap();
+    fs::write(
+        cargo_home.join("config.toml"),
+        "[build]\ntarget-dir = 'shared-target'\n",
+    )
+    .unwrap();
+    fs::create_dir(fixture.0.join(".cargo")).unwrap();
+    fs::write(
+        fixture.0.join(".cargo/config.toml"),
+        "[build]\ntarget-dir = 'project-target'\n",
+    )
+    .unwrap();
+
+    let result = fixture
+        .build(1)
+        .env_remove("CARGO_RUN_POOL_DIR")
+        .env("CARGO_HOME", &cargo_home)
+        .env("XDG_CACHE_HOME", fixture.0.join("xdg"))
+        .args(["ready", "-"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let pool = fixture.0.join("shared-target.cargo-run");
+    let output = fs::read_to_string(fixture.0.join("ready")).unwrap();
+    assert_eq!(
+        output.lines().nth(1).map(Path::new),
+        Some(pool.join("slot-001/target").as_path()),
+    );
+    assert!(!fixture.0.join("shared-target").exists());
+    assert!(!fixture.0.join("xdg/cargo-run").exists());
+
+    let result = fixture
+        .command(1)
+        .current_dir(fixture.0.join("other-workspace"))
+        .env_remove("CARGO_RUN_POOL_DIR")
+        .env("CARGO_HOME", &cargo_home)
+        .args(["prune", "--older-than", "0"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(!pool.join("slot-001/target").exists());
+    assert!(pool.join("slot-001/cargo-home").is_dir());
+    fs::remove_dir_all(&fixture.0).unwrap();
+}
+
+#[test]
+fn test_caller_target_contains_build_outputs_without_creating_another_pool() {
+    let fixture = Fixture::new();
+    let cargo_home = fixture.0.join(".cargo");
+    let temporary_target = fixture.0.join("ci-run");
+    fs::create_dir(&cargo_home).unwrap();
+    fs::create_dir(&temporary_target).unwrap();
+    fs::write(cargo_home.join("config.toml"), "build.target-dir = 'shared-target'\n").unwrap();
+    let result = fixture
+        .build(1)
+        .env_remove("CARGO_RUN_POOL_DIR")
+        .env("CARGO_TARGET_DIR", &temporary_target)
+        .args(["ready", "-", "42"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        result.status.code(),
+        Some(42),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pool_slot = fixture.0.join("shared-target.cargo-run/slot-001");
+    let outputs = fs::read_to_string(fixture.0.join("ready")).unwrap();
+    let mut outputs = outputs.lines().map(Path::new);
+    assert_eq!(outputs.next(), Some(pool_slot.join("cargo-home").as_path()));
+    for output in outputs {
+        assert!(output.starts_with(&temporary_target), "{}", output.display());
+        assert!(output.is_dir(), "{}", output.display());
+    }
+    assert!(!fixture.0.join("ci-run.cargo-run").exists());
+    assert!(!pool_slot.join("target").exists());
+    assert!(!pool_slot.join("build").exists());
+
+    fs::remove_dir_all(&temporary_target).unwrap();
+    assert!(pool_slot.join("cargo-home").is_dir());
+    fs::remove_dir_all(&fixture.0).unwrap();
 }

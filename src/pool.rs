@@ -105,15 +105,18 @@ fn launch(program: &OsStr, args: &[std::ffi::OsString]) -> Result<()> {
     let start = Instant::now();
     let slot = Pool::open()?.acquire(&project, wait)?;
     let home = slot.path.join("cargo-home");
-    let target = slot.path.join("target");
-    let build = slot.path.join("build");
+    let artifact_root = match env::var_os("CARGO_TARGET_DIR").or_else(|| env::var_os("CARGO_BUILD_TARGET_DIR")) {
+        Some(path) => std::path::absolute(path)?
+            .join("cargo-run")
+            .join(format!("slot-{:03}", slot.number)),
+        None => slot.path.clone(),
+    };
+    let target = artifact_root.join("target");
+    let build = artifact_root.join("build");
     for path in [&home, &target, &build] {
         fs::create_dir_all(path)?;
     }
-    let global_cargo_home = env::var_os("CARGO_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|path| path.join(".cargo")))
-        .ok_or("set CARGO_HOME or HOME")?;
+    let global_cargo_home = global_cargo_home().ok_or("set CARGO_HOME or HOME")?;
     sync_cargo_home_configuration(&global_cargo_home, &home)?;
     fs::write(slot.path.join("last-project"), project.as_os_str().as_encoded_bytes())?;
     eprintln!(
@@ -167,6 +170,71 @@ fn sync_cargo_home_configuration(source: &Path, destination: &Path) -> Result<()
     Ok(())
 }
 
+/// Locates the Cargo home before the runner replaces it with the slot's home.
+fn global_cargo_home() -> Option<PathBuf> {
+    env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|path| path.join(".cargo")))
+}
+
+/// Finds the target directory from the user-wide Cargo config.
+///
+/// # Returns
+/// The absolute target directory, or `None` if no global setting is present.
+///
+/// # Errors
+/// Returns errors resolving paths or reading and parsing the Cargo config.
+fn global_target_directory() -> Result<Option<PathBuf>> {
+    let Some(home) = global_cargo_home() else {
+        return Ok(None);
+    };
+    let home = std::path::absolute(home)?;
+    for name in ["config", "config.toml"] {
+        let path = home.join(name);
+        let contents = match fs::read_to_string(&path) {
+            Ok(contents) => contents,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("read Cargo config {}: {error}", path.display()).into()),
+        };
+        let config = contents
+            .parse::<toml::Table>()
+            .map_err(|error| format!("parse Cargo config {}: {}", path.display(), error.message()))?;
+        let Some(target) = config.get("build").and_then(|build| build.get("target-dir")) else {
+            return Ok(None);
+        };
+        let target = target
+            .as_str()
+            .ok_or_else(|| format!("build.target-dir in {} must be a string", path.display()))?;
+        let base = home.parent().unwrap_or(&home);
+        return Ok(Some(base.join(target)));
+    }
+    Ok(None)
+}
+
+/// Resolves the pool root consistently for build and prune commands.
+///
+/// # Errors
+/// Returns a configuration error if the pool location cannot be resolved.
+fn pool_root() -> Result<PathBuf> {
+    if let Some(root) = env::var_os("CARGO_RUN_POOL_DIR") {
+        return Ok(root.into());
+    }
+    if let Some(target) = global_target_directory()? {
+        // Keep Cargo's ordinary clean command from removing live slot leases.
+        let mut name = target
+            .file_name()
+            .ok_or("Cargo target directory must have a final path component; set CARGO_RUN_POOL_DIR")?
+            .to_os_string();
+        name.push(".cargo-run");
+        return Ok(target.with_file_name(name));
+    }
+    env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|path| path.join(".cache")))
+        .map(|path| path.join("cargo-run"))
+        .ok_or_else(|| "set CARGO_RUN_POOL_DIR or HOME".into())
+}
+
 /// On-disk pool of independent build slots.
 struct Pool {
     /// Private directory shared by clients of this pool.
@@ -178,15 +246,7 @@ struct Pool {
 impl Pool {
     /// Resolves and checks ownership of the configured pool.
     fn open() -> Result<Self> {
-        let root = env::var_os("CARGO_RUN_POOL_DIR")
-            .map(PathBuf::from)
-            .or_else(|| {
-                env::var_os("XDG_CACHE_HOME")
-                    .map(PathBuf::from)
-                    .map(|path| path.join("cargo-run"))
-            })
-            .or_else(|| env::home_dir().map(|path| path.join(".cache/cargo-run")))
-            .ok_or("set CARGO_RUN_POOL_DIR or HOME")?;
+        let root = pool_root()?;
         if !root.is_absolute() {
             return Err("CARGO_RUN_POOL_DIR must resolve to an absolute directory".into());
         }

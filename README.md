@@ -17,7 +17,6 @@ cargo-run -- cargo build --locked
 Use the same pool settings in shells and CI jobs that should share a concurrency limit. For example, on a host with 56 CPUs, start with 24 builds and two Cargo jobs per build, then adjust based on throughput and memory usage.
 
 ```sh
-export CARGO_RUN_POOL_DIR="$HOME/.cache/cargo-run"
 export CARGO_RUN_SLOTS=24
 export CARGO_RUN_JOBS=2
 export CARGO_RUN_WAIT_SECS=600
@@ -26,7 +25,7 @@ cargo-run -- cargo +stable test --locked
 
 | Variable | Behavior |
 | --- | --- |
-| `CARGO_RUN_POOL_DIR` | Absolute pool directory, private to the current user. Defaults to `$XDG_CACHE_HOME/cargo-run` or `$HOME/.cache/cargo-run`. |
+| `CARGO_RUN_POOL_DIR` | Absolute pool directory, private to the current user. By default, the runner appends `.cargo-run` to `build.target-dir` from the global Cargo config. For example, `/data/cargo-target` gives `/data/cargo-target.cargo-run`. Without a global target setting, it uses `$XDG_CACHE_HOME/cargo-run` or `$HOME/.cache/cargo-run`. |
 | `CARGO_RUN_SLOTS` | Number of active slots, from 1 to 100. Defaults to 24. |
 | `CARGO_RUN_JOBS` | Default Cargo compiler jobs per build. Defaults to 2. A Cargo command line `-j` override still takes precedence. |
 | `CARGO_RUN_WAIT_SECS` | Maximum slot wait. Defaults to 600. Set 0 to try once. |
@@ -38,6 +37,8 @@ Use `cargo-run exec -- COMMAND [ARGS...]` to hold one slot across a tool that ru
 ## Cache and artifact management
 
 A slot has its own Cargo home, target directory, and intermediate build directory. Before each command, the runner copies the global Cargo home configuration and credentials (`config`, `config.toml`, `credentials`, and `credentials.toml`) into the slot. It refreshes these files on every run, so updates and removals in the global Cargo home take effect when a slot is reused. Keep the Cargo or Rustup executable on `PATH`. Registry caches remain isolated per slot. The pool directory must remain private because slot Cargo homes contain copies of your registry credentials. CLI `--target-dir` and `--config` are rejected because they could override directory isolation.
+
+When the caller sets `CARGO_TARGET_DIR` or `CARGO_BUILD_TARGET_DIR`, the runner puts the slot’s build outputs under `cargo-run/slot-NNN` inside that directory. The caller owns cleanup of these outputs. Slot leases and Cargo homes stay in the global pool.
 
 A free slot can be reused as soon as its lease ends. Treat its target directory as a cache. Publish or copy artifacts before allowing another build to reuse that slot, for example through a build or test step that writes to a caller-owned output directory while the lease is held.
 
